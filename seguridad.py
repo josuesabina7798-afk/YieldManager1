@@ -181,11 +181,15 @@ def enviar_correo(configuracion, destinatario, asunto, contenido):
         conexion.send_message(mensaje)
 
 
-def enviar_codigo(configuracion, destinatario, codigo):
-    """Prepara el mensaje con el código temporal de registro."""
+def enviar_codigo(configuracion, destinatario, codigo, proposito="registro"):
+    """Envía un código para verificar una cuenta o recuperar su contraseña."""
     asunto = "Código de seguridad de Yield Manager"
+    if proposito == "recuperacion":
+        motivo = "cambiar la contraseña de tu cuenta"
+    else:
+        motivo = "verificar tu cuenta"
     contenido = (
-        f"Usa este código para verificar tu cuenta: {codigo}\n\n"
+        f"Usa este código para {motivo}: {codigo}\n\n"
         "El código vence en 10 minutos y solo se puede usar una vez.\n"
         "Si no solicitaste este código, puedes ignorar este mensaje."
     )

@@ -14,15 +14,26 @@ from seguridad import (
     proteger_dato, revelar_dato,
 )
 
-# Colores comunes de la interfaz.
-VERDE = "#164b3b"
-VERDE_OSCURO = "#123c32"
-FONDO = "#f4f7f4"
-TEXTO = "#1c2d26"
-SUAVE = "#718078"
-BORDE = "#dfe8e1"
-ROJO = "#b43c35"
-AMARILLO = "#a96e05"
+# Colores de carnicería: vino, crema, carbón y salvia.
+VINO = "#782F3E"
+VINO_OSCURO = "#4B1D28"
+FONDO = "#F5EFE7"
+PANEL = "#FFFCF8"
+TEXTO = "#302724"
+SUAVE = "#796E66"
+BORDE = "#E5D8CC"
+VERDE = "#687A57"
+ROJO = "#B34439"
+AMARILLO = "#A97024"
+
+
+def crear_contexto_usuario(cuenta, workspace_id, role):
+    """Combina la cuenta personal con el negocio y rol de esta sesión."""
+    contexto = dict(cuenta)
+    contexto["account_id"] = cuenta["id"]
+    contexto["id"] = workspace_id
+    contexto["role"] = role
+    return contexto
 
 
 class Aplicacion(tk.Tk):
@@ -49,37 +60,62 @@ class Aplicacion(tk.Tk):
         """Configura los controles de las tablas y los botones."""
         self.estilo.theme_use("clam")
         self.estilo.configure(
-            "Treeview", rowheight=34, font=("Segoe UI", 10),
-            background="white", fieldbackground="white", foreground=TEXTO
+            "Treeview", rowheight=42, font=("Segoe UI", 10),
+            background=PANEL, fieldbackground=PANEL, foreground=TEXTO,
+            borderwidth=0, relief="flat"
         )
         self.estilo.configure(
             "Treeview.Heading", font=("Segoe UI", 9, "bold"),
-            background="#edf2ee", foreground=TEXTO, padding=(9, 9)
+            background="#F0E7DD", foreground=TEXTO, padding=(12, 12),
+            borderwidth=0, relief="flat"
         )
         self.estilo.map(
-            "Treeview", background=[("selected", "#dcebe1")],
-            foreground=[("selected", TEXTO)]
+            "Treeview",
+            background=[("selected", VINO)],
+            foreground=[("selected", "white")]
         )
         self.estilo.configure(
-            "TButton", font=("Segoe UI", 9, "bold"), padding=(11, 8)
+            "TButton", font=("Segoe UI", 9, "bold"), padding=(12, 9),
+            background="#EFE5DA", foreground=TEXTO, borderwidth=0
+        )
+        self.estilo.map(
+            "TButton", background=[("active", "#E5D5C8"), ("pressed", "#D8C2B4")],
+            foreground=[("active", TEXTO)]
         )
         self.estilo.configure(
             "Accent.TButton", font=("Segoe UI", 9, "bold"),
-            padding=(13, 9), background=VERDE, foreground="white"
+            padding=(14, 10), background=VINO, foreground="white",
+            borderwidth=0
         )
         self.estilo.configure(
             "Danger.TButton", font=("Segoe UI", 9, "bold"),
-            padding=(11, 8), background=ROJO, foreground="white"
+            padding=(12, 9), background=ROJO, foreground="white",
+            borderwidth=0
         )
         self.estilo.map(
-            "Accent.TButton", background=[("active", VERDE_OSCURO)],
+            "Accent.TButton", background=[("active", VINO_OSCURO)],
             foreground=[("active", "white")]
         )
         self.estilo.map(
-            "Danger.TButton", background=[("active", "#942f2a")],
+            "Danger.TButton", background=[("active", "#8E302B")],
             foreground=[("active", "white")]
         )
-        self.estilo.configure("TCombobox", padding=5)
+        self.estilo.configure(
+            "TCombobox", padding=(8, 7), fieldbackground=PANEL,
+            background=PANEL, foreground=TEXTO, arrowcolor=VINO
+        )
+        self.estilo.configure(
+            "TEntry", padding=(8, 7), fieldbackground=PANEL,
+            foreground=TEXTO
+        )
+        self.estilo.configure(
+            "TCheckbutton", background=PANEL, foreground=TEXTO,
+            font=("Segoe UI", 9)
+        )
+        self.estilo.configure(
+            "Vertical.TScrollbar", background="#D7C9BC",
+            troughcolor=FONDO, arrowcolor=TEXTO
+        )
 
     def _limpiar(self):
         """Retira la pantalla actual antes de mostrar otra."""
@@ -102,6 +138,20 @@ class Aplicacion(tk.Tk):
         """Abre la pantalla para comprobar el código del correo."""
         self._limpiar()
         PantallaCodigo(self.contenedor, self, correo, mensaje).pack(
+            fill="both", expand=True
+        )
+
+    def mostrar_recuperacion(self, correo=""):
+        """Abre el formulario para pedir un código de recuperación."""
+        self._limpiar()
+        PantallaRecuperar(self.contenedor, self, correo).pack(
+            fill="both", expand=True
+        )
+
+    def mostrar_cambio_password(self, correo):
+        """Abre el formulario para validar el código y cambiar la contraseña."""
+        self._limpiar()
+        PantallaCambiarPassword(self.contenedor, self, correo).pack(
             fill="both", expand=True
         )
 
@@ -135,12 +185,41 @@ class Aplicacion(tk.Tk):
         enviar_codigo(configuracion, correo, codigo)
         return nombre
 
+    def pedir_codigo_recuperacion(self, correo):
+        """Envía un código de un solo uso para recuperar la contraseña."""
+        configuracion = self.base.obtener_correo()
+        if not configuracion:
+            raise ValueError("Primero configura el correo de verificación.")
+        codigo = crear_codigo()
+        self.base.emitir_codigo_recuperacion(correo, codigo)
+        enviar_codigo(
+            configuracion, correo, codigo, proposito="recuperacion"
+        )
+
     def iniciar_sesion(self, cuenta, recordar):
-        """Abre la app y guarda una sesión si se eligió recordarla."""
+        """Abre el negocio propio o el que quedó enlazado al crear la cuenta."""
+        role = cuenta["role"]
+        if role not in ROLES:
+            messagebox.showerror("Rol inválido", "Selecciona un rol disponible.")
+            return
+
+        if role == "Administrador":
+            workspace_id = cuenta["id"]
+        else:
+            try:
+                workspace_id = self.base.negocio_para_usuario(
+                    cuenta["id"], role
+                )
+            except ValueError as error:
+                messagebox.showerror("No se pudo entrar", str(error))
+                return
+
         self.usuario = cuenta
-        self.token_sesion = None
         if recordar:
-            token, _ = self.base.crear_sesion(cuenta["id"])
+            self.token_sesion = None
+            token, _ = self.base.crear_sesion(
+                cuenta["id"], workspace_id, role
+            )
             try:
                 ARCHIVO_SESION.write_bytes(proteger_dato(token))
                 self.token_sesion = token
@@ -156,7 +235,8 @@ class Aplicacion(tk.Tk):
             self._borrar_sesion_guardada()
 
         self._limpiar()
-        VistaPrincipal(self.contenedor, self, cuenta).pack(
+        usuario_vista = crear_contexto_usuario(cuenta, workspace_id, role)
+        VistaPrincipal(self.contenedor, self, usuario_vista).pack(
             fill="both", expand=True
         )
 
@@ -167,14 +247,29 @@ class Aplicacion(tk.Tk):
         try:
             token = revelar_dato(ARCHIVO_SESION.read_bytes())
             cuenta = self.base.cuenta_de_sesion(token)
+            if cuenta:
+                workspace_id = cuenta["workspace_id"] or cuenta["id"]
+                role = cuenta["workspace_role"] or cuenta["role"]
+                if role == "Administrador":
+                    if workspace_id != cuenta["id"]:
+                        raise ValueError("La sesión no pertenece a esta cuenta.")
+                elif self.base.negocio_para_usuario(cuenta["id"], role) != workspace_id:
+                    raise ValueError("El acceso al negocio ya no está vigente.")
         except (OSError, RuntimeError, ValueError):
+            if "token" in locals():
+                self.base.cerrar_sesion(token)
             self._borrar_sesion_guardada()
             return
         if cuenta:
             self.token_sesion = token
             self.usuario = cuenta
             self._limpiar()
-            VistaPrincipal(self.contenedor, self, cuenta).pack(
+            usuario_vista = crear_contexto_usuario(
+                cuenta,
+                cuenta["workspace_id"] or cuenta["id"],
+                cuenta["workspace_role"],
+            )
+            VistaPrincipal(self.contenedor, self, usuario_vista).pack(
                 fill="both", expand=True
             )
         else:
@@ -205,8 +300,8 @@ class Aplicacion(tk.Tk):
 def crear_tarjeta(padre, ancho=450):
     """Crea un panel blanco para agrupar un formulario."""
     tarjeta = tk.Frame(
-        padre, bg="white", highlightbackground=BORDE,
-        highlightthickness=1, padx=32, pady=28, width=ancho
+        padre, bg=PANEL, highlightbackground=BORDE,
+        highlightthickness=1, padx=34, pady=30, width=ancho
     )
     return tarjeta
 
@@ -217,7 +312,7 @@ def etiqueta(padre, texto, grande=False, color=TEXTO):
     peso = "bold" if grande else "normal"
     return tk.Label(
         padre, text=texto, font=("Segoe UI", tamano, peso),
-        fg=color, bg="white", anchor="w", justify="left"
+        fg=color, bg=PANEL, anchor="w", justify="left"
     )
 
 
@@ -225,11 +320,12 @@ def entrada(padre, variable=None, secreto=False):
     """Crea una caja de texto sencilla."""
     campo = tk.Entry(
         padre, textvariable=variable, show="●" if secreto else "",
-        font=("Segoe UI", 10), relief="solid", bd=1,
+        font=("Segoe UI", 10), relief="flat", bd=0,
         highlightthickness=1, highlightbackground=BORDE,
-        highlightcolor=VERDE, insertbackground=TEXTO
+        highlightcolor=VINO, insertbackground=TEXTO,
+        bg=PANEL, fg=TEXTO
     )
-    campo.pack(fill="x", ipady=8, pady=(4, 12))
+    campo.pack(fill="x", ipady=10, pady=(5, 13), padx=1)
     return campo
 
 
@@ -237,8 +333,8 @@ def boton_enlace(padre, texto, comando):
     """Crea un botón de texto para cambiar de pantalla."""
     return tk.Button(
         padre, text=texto, command=comando,
-        font=("Segoe UI", 9, "underline"), fg=VERDE, bg="white",
-        activeforeground=VERDE_OSCURO, activebackground="white",
+        font=("Segoe UI", 9, "bold"), fg=VINO, bg=PANEL,
+        activeforeground=VINO_OSCURO, activebackground=PANEL,
         relief="flat", cursor="hand2"
     )
 
@@ -247,9 +343,9 @@ def boton_principal(padre, texto, comando):
     """Crea el botón verde de acción principal."""
     return tk.Button(
         padre, text=texto, command=comando,
-        font=("Segoe UI", 10, "bold"), fg="white", bg=VERDE,
-        activebackground=VERDE_OSCURO, activeforeground="white",
-        relief="flat", cursor="hand2", padx=14, pady=10
+        font=("Segoe UI", 10, "bold"), fg="white", bg=VINO,
+        activebackground=VINO_OSCURO, activeforeground="white",
+        relief="flat", cursor="hand2", padx=16, pady=11
     )
 
 
@@ -267,7 +363,7 @@ class PantallaInicio(tk.Frame):
         tarjeta = crear_tarjeta(envoltura)
         tarjeta.pack()
 
-        etiqueta(tarjeta, "YIELD MANAGER", grande=True, color=VERDE).pack(fill="x")
+        etiqueta(tarjeta, "YIELD MANAGER", grande=True, color=VINO).pack(fill="x")
         etiqueta(tarjeta, "Control de inventario cárnico").pack(
             fill="x", pady=(3, 20)
         )
@@ -278,17 +374,20 @@ class PantallaInicio(tk.Frame):
         campo.bind("<Return>", lambda evento: self._entrar())
         tk.Checkbutton(
             tarjeta, text="Mantener sesión iniciada en este equipo",
-            variable=self.recordar, bg="white", fg=TEXTO,
-            activebackground="white", selectcolor="white",
+            variable=self.recordar, bg=PANEL, fg=TEXTO,
+            activebackground=PANEL, selectcolor=PANEL,
             font=("Segoe UI", 9)
         ).pack(anchor="w", pady=(0, 12))
         boton_principal(tarjeta, "Iniciar sesión", self._entrar).pack(fill="x")
+        boton_enlace(
+            tarjeta, "¿Olvidaste tu contraseña?", app.mostrar_recuperacion
+        ).pack(anchor="center", pady=(8, 0))
 
         if mensaje:
             etiqueta(tarjeta, mensaje, color=VERDE).pack(
                 fill="x", pady=(12, 0)
             )
-        fila = tk.Frame(tarjeta, bg="white")
+        fila = tk.Frame(tarjeta, bg=PANEL)
         fila.pack(fill="x", pady=(14, 0))
         boton_enlace(
             fila, "Crear una cuenta", app.mostrar_registro
@@ -321,6 +420,133 @@ class PantallaInicio(tk.Frame):
         self.app.iniciar_sesion(cuenta, self.recordar.get())
 
 
+class PantallaRecuperar(tk.Frame):
+    """Solicita el código para cambiar la contraseña."""
+
+    def __init__(self, padre, app, correo=""):
+        super().__init__(padre, bg=FONDO)
+        self.app = app
+        self.correo = tk.StringVar(value=correo)
+        tarjeta = crear_tarjeta(self)
+        tarjeta.place(relx=0.5, rely=0.5, anchor="center")
+
+        etiqueta(tarjeta, "Recuperar contraseña", grande=True).pack(fill="x")
+        etiqueta(
+            tarjeta,
+            "Escribe el correo de tu cuenta y te enviaremos un código.",
+            color=SUAVE,
+        ).pack(fill="x", pady=(5, 16))
+        etiqueta(tarjeta, "Correo electrónico").pack(fill="x")
+        campo = entrada(tarjeta, self.correo)
+        campo.bind("<Return>", lambda evento: self._enviar())
+        boton_principal(
+            tarjeta, "Enviar código", self._enviar
+        ).pack(fill="x", pady=(12, 0))
+        boton_enlace(
+            tarjeta, "Volver a iniciar sesión", app.mostrar_inicio
+        ).pack(anchor="center", pady=(9, 0))
+
+        if not app.correo_configurado():
+            boton_enlace(
+                tarjeta,
+                "Configurar correo",
+                lambda: app.mostrar_correo("inicio"),
+            ).pack(anchor="center", pady=(5, 0))
+
+    def _enviar(self):
+        """Valida el correo y muestra el formulario del código."""
+        correo = self.correo.get().strip().lower()
+        if not correo_valido(correo):
+            messagebox.showerror(
+                "Revisa el correo", "Escribe un correo válido."
+            )
+            return
+
+        try:
+            self.app.pedir_codigo_recuperacion(correo)
+        except Exception:
+            messagebox.showerror(
+                "No se pudo enviar",
+                "Revisa el correo de la cuenta y la configuración del servicio.",
+            )
+            return
+
+        self.app.mostrar_cambio_password(correo)
+
+
+class PantallaCambiarPassword(tk.Frame):
+    """Valida el código y guarda una contraseña nueva."""
+
+    def __init__(self, padre, app, correo):
+        super().__init__(padre, bg=FONDO)
+        self.app = app
+        self.correo = correo
+        self.codigo = tk.StringVar()
+        self.password = tk.StringVar()
+        self.confirmacion = tk.StringVar()
+        tarjeta = crear_tarjeta(self)
+        tarjeta.place(relx=0.5, rely=0.5, anchor="center")
+
+        etiqueta(tarjeta, "Cambiar contraseña", grande=True).pack(fill="x")
+        etiqueta(
+            tarjeta,
+            f"Escribe el código enviado a {correo} y crea una contraseña nueva.",
+            color=SUAVE,
+        ).pack(fill="x", pady=(5, 15))
+        etiqueta(tarjeta, "Código de seis dígitos").pack(fill="x")
+        entrada(tarjeta, self.codigo)
+        etiqueta(tarjeta, "Nueva contraseña (mínimo 8 caracteres)").pack(
+            fill="x", pady=(10, 0)
+        )
+        entrada(tarjeta, self.password, secreto=True)
+        etiqueta(tarjeta, "Confirmar contraseña").pack(
+            fill="x", pady=(10, 0)
+        )
+        campo = entrada(tarjeta, self.confirmacion, secreto=True)
+        campo.bind("<Return>", lambda evento: self._cambiar())
+        boton_principal(
+            tarjeta, "Guardar contraseña", self._cambiar
+        ).pack(fill="x", pady=(14, 0))
+        boton_enlace(
+            tarjeta,
+            "Solicitar otro código",
+            lambda: app.mostrar_recuperacion(correo),
+        ).pack(anchor="center", pady=(9, 0))
+
+    def _cambiar(self):
+        """Comprueba los datos y cambia la contraseña en la base local."""
+        codigo = self.codigo.get().strip()
+        password = self.password.get()
+        if len(codigo) != 6 or not codigo.isdigit():
+            messagebox.showerror(
+                "Código inválido", "Escribe los seis números recibidos."
+            )
+            return
+        if len(password) < 8:
+            messagebox.showerror(
+                "Contraseña inválida",
+                "La contraseña debe tener al menos 8 caracteres.",
+            )
+            return
+        if password != self.confirmacion.get():
+            messagebox.showerror(
+                "No coinciden", "Las contraseñas escritas son diferentes."
+            )
+            return
+
+        try:
+            self.app.base.restablecer_password(
+                self.correo, codigo, password
+            )
+        except ValueError as error:
+            messagebox.showerror("No se pudo cambiar", str(error))
+            return
+
+        self.app.mostrar_inicio(
+            "Contraseña actualizada. Inicia sesión con la nueva contraseña."
+        )
+
+
 class PantallaRegistro(tk.Frame):
     """Registra una cuenta pendiente y envía un código de verificación."""
 
@@ -331,6 +557,8 @@ class PantallaRegistro(tk.Frame):
         self.correo = tk.StringVar()
         self.password = tk.StringVar()
         self.confirmacion = tk.StringVar()
+        self.rol = tk.StringVar(value="Administrador")
+        self.codigo_negocio = tk.StringVar()
         tarjeta = crear_tarjeta(self)
         tarjeta.place(relx=0.5, rely=0.5, anchor="center")
         etiqueta(tarjeta, "Crear cuenta", grande=True).pack(fill="x")
@@ -343,6 +571,24 @@ class PantallaRegistro(tk.Frame):
         entrada(tarjeta, self.nombre)
         etiqueta(tarjeta, "Correo electrónico").pack(fill="x")
         entrada(tarjeta, self.correo)
+        etiqueta(tarjeta, "Rol de la cuenta").pack(fill="x", pady=(9, 0))
+        ttk.Combobox(
+            tarjeta, textvariable=self.rol, values=ROLES, state="readonly"
+        ).pack(fill="x", pady=(3, 7))
+        etiqueta(
+            tarjeta,
+            "El rol se guarda en esta cuenta.",
+            color=SUAVE,
+        ).pack(fill="x", pady=(0, 6))
+        etiqueta(
+            tarjeta, "Código del negocio (opcional para Administrador)"
+        ).pack(fill="x")
+        entrada(tarjeta, self.codigo_negocio)
+        etiqueta(
+            tarjeta,
+            "Vendedor y Almacenista lo necesitan para unirse al inventario.",
+            color=SUAVE,
+        ).pack(fill="x", pady=(3, 6))
         etiqueta(tarjeta, "Contraseña (mínimo 8 caracteres)").pack(fill="x")
         entrada(tarjeta, self.password, secreto=True)
         etiqueta(tarjeta, "Confirmar contraseña").pack(fill="x")
@@ -369,7 +615,10 @@ class PantallaRegistro(tk.Frame):
             )
             return
         try:
-            self.app.base.crear_cuenta(nombre, correo, password)
+            self.app.base.crear_cuenta(
+                nombre, correo, password, self.rol.get(),
+                self.codigo_negocio.get(),
+            )
         except Exception as error:
             messagebox.showerror("No se pudo crear la cuenta", str(error))
             return
@@ -482,7 +731,7 @@ class PantallaCorreo(tk.Frame):
         self._campo(
             tarjeta, "Contraseña o clave de aplicación", "clave", True
         )
-        fila = tk.Frame(tarjeta, bg="white")
+        fila = tk.Frame(tarjeta, bg=PANEL)
         fila.pack(fill="x", pady=(6, 0))
         ttk.Button(
             fila, text="Probar envío", command=self._probar
@@ -620,14 +869,14 @@ class Formulario(tk.Toplevel):
     def __init__(self, padre, titulo, campos, al_guardar):
         super().__init__(padre)
         self.title(titulo)
-        self.configure(bg="white")
+        self.configure(bg=PANEL)
         self.resizable(False, False)
         self.transient(padre)
         self.grab_set()
         self.al_guardar = al_guardar
         self.variables = {}
         self.opciones = {}
-        marco = tk.Frame(self, bg="white", padx=22, pady=18)
+        marco = tk.Frame(self, bg=PANEL, padx=22, pady=18)
         marco.pack(fill="both", expand=True)
         etiqueta(marco, titulo, grande=True).grid(
             row=0, column=0, columnspan=2, sticky="w", pady=(0, 12)
@@ -637,7 +886,7 @@ class Formulario(tk.Toplevel):
             clave, nombre, tipo, opciones, inicial = campo
             tk.Label(
                 marco, text=nombre, font=("Segoe UI", 9, "bold"),
-                fg=TEXTO, bg="white"
+                fg=TEXTO, bg=PANEL
             ).grid(row=fila, column=0, sticky="w", padx=(0, 15), pady=6)
             variable = tk.StringVar(value=inicial or "")
             self.variables[clave] = variable
@@ -654,7 +903,7 @@ class Formulario(tk.Toplevel):
                 caja = ttk.Entry(marco, textvariable=variable, width=34)
             caja.grid(row=fila, column=1, sticky="ew", pady=5)
 
-        botones = tk.Frame(marco, bg="white")
+        botones = tk.Frame(marco, bg=PANEL)
         botones.grid(
             row=len(campos) + 1, column=0, columnspan=2,
             sticky="e", pady=(15, 0)
@@ -710,16 +959,16 @@ class VistaPrincipal(tk.Frame):
     def _crear_marco(self):
         """Dibuja la navegación y el área principal."""
         # La barra reúne las páginas y los movimientos más usados.
-        barra = tk.Frame(self, bg=VERDE_OSCURO, width=215)
+        barra = tk.Frame(self, bg=VINO_OSCURO, width=230)
         barra.pack(side="left", fill="y")
         barra.pack_propagate(False)
         tk.Label(
             barra, text="YIELD MANAGER", font=("Segoe UI", 15, "bold"),
-            fg="white", bg=VERDE_OSCURO
+            fg="white", bg=VINO_OSCURO
         ).pack(anchor="w", padx=18, pady=(22, 0))
         tk.Label(
             barra, text="Procesadora Don Juan", font=("Segoe UI", 9),
-            fg="#b1caba", bg=VERDE_OSCURO
+            fg="#D9C5BB", bg=VINO_OSCURO
         ).pack(anchor="w", padx=18, pady=(2, 21))
 
         self.botones_nav = {}
@@ -727,15 +976,15 @@ class VistaPrincipal(tk.Frame):
         def titulo_grupo(texto):
             tk.Label(
                 barra, text=texto, font=("Segoe UI", 8, "bold"),
-                fg="#91b09c", bg=VERDE_OSCURO
+                fg="#B99589", bg=VINO_OSCURO
             ).pack(anchor="w", padx=18, pady=(13, 5))
 
         def boton_pagina(nombre):
             boton = tk.Button(
                 barra, text=nombre, anchor="w",
                 command=lambda pagina=nombre: self.mostrar_pagina(pagina),
-                font=("Segoe UI", 10), fg="#e2eee6", bg=VERDE_OSCURO,
-                activebackground="#285849", activeforeground="white",
+                font=("Segoe UI", 10), fg="#F6EEE8", bg=VINO_OSCURO,
+                activebackground="#702B39", activeforeground="white",
                 relief="flat", padx=15, pady=9, cursor="hand2"
             )
             boton.pack(fill="x", padx=8, pady=1)
@@ -753,17 +1002,19 @@ class VistaPrincipal(tk.Frame):
         # Los botones de movimiento abren formularios sin cambiar de página.
         titulo_grupo("MOVIMIENTOS")
         acciones = []
-        if self.usuario["role"] in ("Administrador", "Almacenista"):
+        role = self.usuario["role"]
+        if role in ("Administrador", "Almacenista"):
             acciones.append(("Nueva entrada", self.abrir_entrada))
             acciones.append(("Registrar merma", self.abrir_merma))
             if "Producción" in paginas:
                 acciones.append(("Registrar producción", self.abrir_transformacion))
-        acciones.append(("Registrar salida", self.abrir_despacho))
+        if role in ("Administrador", "Vendedor"):
+            acciones.append(("Registrar salida", self.abrir_despacho))
         for texto, comando in acciones:
             boton = tk.Button(
                 barra, text=f"＋  {texto}", anchor="w", command=comando,
-                font=("Segoe UI", 9, "bold"), fg="#e2eee6", bg="#285849",
-                activebackground="#356c57", activeforeground="white",
+                font=("Segoe UI", 9, "bold"), fg="#F6EEE8", bg="#702B39",
+                activebackground="#8B3A48", activeforeground="white",
                 relief="flat", padx=13, pady=8, cursor="hand2"
             )
             boton.pack(fill="x", padx=8, pady=2)
@@ -779,37 +1030,36 @@ class VistaPrincipal(tk.Frame):
                 for nombre in visibles:
                     boton_pagina(nombre)
 
-        tk.Button(
-            barra, text="Cerrar sesión", command=self.app.cerrar_sesion,
-            font=("Segoe UI", 9, "bold"), fg="white", bg="#285849",
-            activebackground="#356c57", relief="flat", padx=10, pady=8
-        ).pack(side="bottom", fill="x", padx=9, pady=(12, 0))
         tk.Label(
             barra, text=f"{self.usuario['name']}\n{self.usuario['role']}",
-            font=("Segoe UI", 9), fg="#d4e5da", bg=VERDE_OSCURO,
+            font=("Segoe UI", 9), fg="#E8DAD1", bg=VINO_OSCURO,
             justify="left"
         ).pack(side="bottom", anchor="w", padx=16, pady=(5, 12))
 
         cuerpo = tk.Frame(self, bg=FONDO)
         cuerpo.pack(side="left", fill="both", expand=True)
-        self.encabezado = tk.Frame(cuerpo, bg="white", height=52)
+        self.encabezado = tk.Frame(cuerpo, bg=PANEL, height=60)
         self.encabezado.pack(fill="x")
         self.encabezado.pack_propagate(False)
         self.texto_encabezado = tk.Label(
             self.encabezado, text="Procesadora Don Juan / Resumen",
-            font=("Segoe UI", 10), fg=TEXTO, bg="white"
+            font=("Segoe UI", 10), fg=TEXTO, bg=PANEL
         )
         self.texto_encabezado.pack(side="left", padx=22)
         tk.Label(
             self.encabezado, text=date.today().strftime("%d/%m/%Y"),
-            font=("Segoe UI", 9), fg=SUAVE, bg="white"
+            font=("Segoe UI", 9), fg=SUAVE, bg=PANEL
         ).pack(side="right", padx=22)
         ttk.Button(
             self.encabezado, text="⚙ Ajustes",
             command=lambda: self.mostrar_pagina("Ajustes")
         ).pack(side="right", padx=(0, 12))
+        ttk.Button(
+            self.encabezado, text="Cerrar sesión",
+            command=self.app.cerrar_sesion,
+        ).pack(side="right", padx=(0, 8))
         self.area = tk.Frame(cuerpo, bg=FONDO)
-        self.area.pack(fill="both", expand=True, padx=22, pady=20)
+        self.area.pack(fill="both", expand=True, padx=26, pady=24)
 
     def mostrar_pagina(self, nombre):
         """Cambia de pantalla o abre un formulario de operación."""
@@ -820,10 +1070,13 @@ class VistaPrincipal(tk.Frame):
             "Registrar producción": self.abrir_transformacion,
         }
         if nombre in acciones:
-            if (
-                nombre != "Registrar salida"
-                and self.usuario["role"] not in ("Administrador", "Almacenista")
-            ):
+            roles_por_accion = {
+                "Nueva entrada": ("Administrador", "Almacenista"),
+                "Registrar merma": ("Administrador", "Almacenista"),
+                "Registrar producción": ("Administrador", "Almacenista"),
+                "Registrar salida": ("Administrador", "Vendedor"),
+            }
+            if self.usuario["role"] not in roles_por_accion[nombre]:
                 return
             acciones[nombre]()
             return
@@ -834,8 +1087,8 @@ class VistaPrincipal(tk.Frame):
         for elemento in self.area.winfo_children():
             elemento.destroy()
         for pagina, boton in self.botones_nav.items():
-            color = "#285849" if pagina == nombre else VERDE_OSCURO
-            texto = "white" if pagina == nombre else "#d4e5da"
+            color = "#702B39" if pagina == nombre else VINO_OSCURO
+            texto = "white" if pagina == nombre else "#E8DAD1"
             boton.configure(bg=color, fg=texto)
         self.texto_encabezado.configure(
             text=f"Procesadora Don Juan / {nombre}"
@@ -854,18 +1107,20 @@ class VistaPrincipal(tk.Frame):
     def _titulo(self, titulo, descripcion, boton=None, accion=None):
         """Agrega el encabezado de cada pantalla."""
         fila = tk.Frame(self.area, bg=FONDO)
-        fila.pack(fill="x", pady=(0, 14))
+        fila.pack(fill="x", pady=(0, 18))
+        acento = tk.Frame(fila, bg=VINO, width=5)
+        acento.pack(side="left", fill="y", padx=(0, 12))
         texto = tk.Frame(fila, bg=FONDO)
         texto.pack(side="left", fill="x", expand=True)
         tk.Label(
-            texto, text=titulo, font=("Segoe UI", 20, "bold"),
+            texto, text=titulo, font=("Segoe UI", 22, "bold"),
             fg=TEXTO, bg=FONDO
         ).pack(anchor="w")
         if descripcion:
             tk.Label(
-                texto, text=descripcion, font=("Segoe UI", 9),
+                texto, text=descripcion, font=("Segoe UI", 10),
                 fg=SUAVE, bg=FONDO
-            ).pack(anchor="w", pady=(3, 0))
+            ).pack(anchor="w", pady=(4, 0))
         if boton:
             ttk.Button(
                 fila, text=boton, command=accion, style="Accent.TButton"
@@ -874,13 +1129,13 @@ class VistaPrincipal(tk.Frame):
     def _panel(self, padre=None):
         """Crea una tarjeta blanca para contener información."""
         return tk.Frame(
-            padre or self.area, bg="white",
+            padre or self.area, bg=PANEL,
             highlightbackground=BORDE, highlightthickness=1
         )
 
     def _tabla(self, padre, columnas, encabezados, anchos=None):
         """Construye una tabla con barra de desplazamiento."""
-        marco = tk.Frame(padre, bg="white")
+        marco = tk.Frame(padre, bg=PANEL)
         marco.pack(fill="both", expand=True)
         tabla = ttk.Treeview(
             marco, columns=columnas, show="headings", selectmode="browse"
@@ -920,19 +1175,70 @@ class VistaPrincipal(tk.Frame):
     def _tarjeta_metrica(self, padre, titulo, valor, nota, color=VERDE):
         """Muestra una cifra importante en una tarjeta pequeña."""
         tarjeta = self._panel(padre)
-        tarjeta.pack(side="left", fill="both", expand=True, padx=(0, 9))
+        tarjeta.pack(side="left", fill="both", expand=True, padx=(0, 10))
+        tk.Frame(tarjeta, bg=color, height=4).pack(fill="x")
         tk.Label(
-            tarjeta, text=titulo, font=("Segoe UI", 9),
-            fg=SUAVE, bg="white"
-        ).pack(anchor="w", padx=14, pady=(12, 0))
+            tarjeta, text=titulo.upper(), font=("Segoe UI", 8, "bold"),
+            fg=SUAVE, bg=PANEL
+        ).pack(anchor="w", padx=16, pady=(13, 1))
         tk.Label(
-            tarjeta, text=valor, font=("Segoe UI", 21, "bold"),
-            fg=color, bg="white"
-        ).pack(anchor="w", padx=14, pady=1)
+            tarjeta, text=valor, font=("Segoe UI", 22, "bold"),
+            fg=color, bg=PANEL
+        ).pack(anchor="w", padx=16, pady=1)
         tk.Label(
-            tarjeta, text=nota, font=("Segoe UI", 8),
-            fg=SUAVE, bg="white"
-        ).pack(anchor="w", padx=14, pady=(0, 12))
+            tarjeta, text=nota, font=("Segoe UI", 9),
+            fg=SUAVE, bg=PANEL
+        ).pack(anchor="w", padx=16, pady=(0, 14))
+
+    def _tarjeta_lote(self, padre, lote):
+        """Presenta un lote como una tarjeta, no como una fila de hoja de cálculo."""
+        color_estado = {
+            "Seguro": VERDE,
+            "Próximo": AMARILLO,
+            "Prioridad": ROJO,
+            "Vencido": ROJO,
+        }.get(lote["state"], SUAVE)
+        fondo_estado = {
+            "Seguro": "#EAF0E4",
+            "Próximo": "#F8F0DF",
+            "Prioridad": "#F7E9E5",
+            "Vencido": "#F3E0DC",
+        }.get(lote["state"], "#EEE7E1")
+        tarjeta = tk.Frame(
+            padre, bg="#FBF7F1",
+            highlightbackground=BORDE, highlightthickness=1
+        )
+        tarjeta.pack(fill="x", pady=4)
+        tk.Frame(tarjeta, bg=color_estado, width=5).pack(side="left", fill="y")
+
+        detalles = tk.Frame(tarjeta, bg="#FBF7F1")
+        detalles.pack(side="left", fill="x", expand=True, padx=(14, 8), pady=11)
+        tk.Label(
+            detalles, text=lote["product"],
+            font=("Segoe UI", 11, "bold"), fg=TEXTO, bg="#FBF7F1"
+        ).pack(anchor="w")
+        tk.Label(
+            detalles,
+            text=f'Lote {lote["code"]}  ·  {lote["location"]}',
+            font=("Segoe UI", 9), fg=SUAVE, bg="#FBF7F1"
+        ).pack(anchor="w", pady=(3, 0))
+
+        datos = tk.Frame(tarjeta, bg="#FBF7F1")
+        datos.pack(side="right", padx=14, pady=9)
+        tk.Label(
+            datos, text=f'{lote["quantity"]:g} kg',
+            font=("Segoe UI", 12, "bold"), fg=TEXTO, bg="#FBF7F1"
+        ).pack(anchor="e")
+        tk.Label(
+            datos,
+            text=f'Caduca {lote["expiry"]}  ·  {lote["days_left"]} días',
+            font=("Segoe UI", 8), fg=SUAVE, bg="#FBF7F1"
+        ).pack(anchor="e", pady=(2, 5))
+        tk.Label(
+            datos, text=lote["state"].upper(),
+            font=("Segoe UI", 8, "bold"), fg=color_estado,
+            bg=fondo_estado, padx=8, pady=3
+        ).pack(anchor="e")
 
     def _pagina_resumen(self):
         """Resume inventario y resalta las caducidades más cercanas."""
@@ -982,36 +1288,63 @@ class VistaPrincipal(tk.Frame):
 
         panel = self._panel()
         panel.pack(fill="both", expand=True)
+
+        cabecera_lotes = tk.Frame(panel, bg=PANEL)
+        cabecera_lotes.pack(fill="x", padx=20, pady=(17, 9))
         tk.Label(
-            panel, text="Lotes por fecha de caducidad",
-            font=("Segoe UI", 11, "bold"), bg="white", fg=TEXTO
-        ).pack(anchor="w", padx=14, pady=12)
-        tabla = self._tabla(
-            panel,
-            ("product", "code", "expiry", "days", "quantity", "location", "state"),
-            ("Producto", "Lote", "Caducidad", "Días", "Disponible", "Ubicación", "Estado"),
-            (165, 100, 105, 65, 105, 130, 95)
+            cabecera_lotes, text="Lotes por fecha de caducidad",
+            font=("Segoe UI", 13, "bold"), bg=PANEL, fg=TEXTO
+        ).pack(anchor="w")
+        tk.Label(
+            cabecera_lotes,
+            text="Revisa primero los productos más próximos a vencer.",
+            font=("Segoe UI", 9), bg=PANEL, fg=SUAVE
+        ).pack(anchor="w", pady=(3, 0))
+
+        contenedor_lista = tk.Frame(panel, bg=PANEL)
+        contenedor_lista.pack(fill="both", expand=True, padx=18, pady=(0, 15))
+        lienzo = tk.Canvas(
+            contenedor_lista, bg=PANEL, highlightthickness=0, bd=0
         )
+        barra = ttk.Scrollbar(
+            contenedor_lista, orient="vertical", command=lienzo.yview
+        )
+        contenido = tk.Frame(lienzo, bg=PANEL)
+        ventana = lienzo.create_window(
+            (0, 0), window=contenido, anchor="nw"
+        )
+        contenido.bind(
+            "<Configure>",
+            lambda _evento: lienzo.configure(
+                scrollregion=lienzo.bbox("all")
+            )
+        )
+        lienzo.bind(
+            "<Configure>",
+            lambda evento: lienzo.itemconfigure(
+                ventana, width=evento.width
+            )
+        )
+        lienzo.configure(yscrollcommand=barra.set)
+        lienzo.pack(side="left", fill="both", expand=True)
+        barra.pack(side="right", fill="y")
+
         urgentes = sorted(
             lotes, key=lambda lote: (lote["expiry"], lote["received"])
         )[:10]
-        filas = [
-            (
-                lote["product"], lote["code"], lote["expiry"],
-                lote["days_left"], f"{lote['quantity']:g} kg",
-                lote["location"], lote["state"]
-            )
-            for lote in urgentes
-        ]
-        self._llenar_tabla(
-            tabla, filas, [lote["state"] for lote in urgentes]
-        )
-        if not lotes:
+        if urgentes:
+            for lote in urgentes:
+                self._tarjeta_lote(contenido, lote)
+        else:
             tk.Label(
-                panel,
-                text="Aún no hay existencias. Registra una entrada para comenzar.",
-                bg="white", fg=SUAVE, font=("Segoe UI", 10)
-            ).pack(pady=(0, 18))
+                contenido, text="Aún no hay existencias",
+                font=("Segoe UI", 13, "bold"), bg=PANEL, fg=TEXTO
+            ).pack(anchor="center", pady=(48, 5))
+            tk.Label(
+                contenido,
+                text="Registra una entrada para empezar a controlar tus lotes.",
+                font=("Segoe UI", 9), bg=PANEL, fg=SUAVE
+            ).pack(anchor="center", pady=(0, 28))
 
     def _pagina_inventario(self):
         """Busca lotes disponibles por nombre, código y operación."""
@@ -1023,11 +1356,11 @@ class VistaPrincipal(tk.Frame):
         )
         panel = self._panel()
         panel.pack(fill="both", expand=True)
-        filtros = tk.Frame(panel, bg="white")
+        filtros = tk.Frame(panel, bg=PANEL)
         filtros.pack(fill="x", padx=14, pady=12)
         tk.Label(
             filtros, text="Producto o lote", font=("Segoe UI", 9, "bold"),
-            fg=TEXTO, bg="white"
+            fg=TEXTO, bg=PANEL
         ).pack(side="left", padx=(0, 6))
         self.variables_filtro["buscar"] = tk.StringVar()
         buscador = ttk.Entry(
@@ -1036,7 +1369,7 @@ class VistaPrincipal(tk.Frame):
         buscador.pack(side="left", padx=(0, 14), ipady=4)
         tk.Label(
             filtros, text="Operación", font=("Segoe UI", 9, "bold"),
-            fg=TEXTO, bg="white"
+            fg=TEXTO, bg=PANEL
         ).pack(side="left", padx=(0, 6))
         self.variables_filtro["operacion"] = tk.StringVar(value="Todas")
         giro = ttk.Combobox(
@@ -1066,7 +1399,7 @@ class VistaPrincipal(tk.Frame):
         )
         estado_vacio = tk.Label(
             panel, text="No se encontraron lotes para esta búsqueda.",
-            bg="white", fg=SUAVE, font=("Segoe UI", 10)
+            bg=PANEL, fg=SUAVE, font=("Segoe UI", 10)
         )
 
         def actualizar(*_):
@@ -1127,7 +1460,7 @@ class VistaPrincipal(tk.Frame):
         if not filas:
             tk.Label(
                 panel, text="Aún no hay producción registrada.",
-                bg="white", fg=SUAVE
+                bg=PANEL, fg=SUAVE
             ).pack(pady=15)
 
     def _pagina_reportes(self):
@@ -1156,7 +1489,7 @@ class VistaPrincipal(tk.Frame):
 
         panel = self._panel()
         panel.pack(fill="both", expand=True)
-        botones = tk.Frame(panel, bg="white")
+        botones = tk.Frame(panel, bg=PANEL)
         botones.pack(fill="x", padx=12, pady=10)
         ttk.Button(
             botones, text="Exportar CSV", command=self._exportar_csv
@@ -1216,7 +1549,7 @@ class VistaPrincipal(tk.Frame):
             ("ID", "Nombre", "Correo", "Rol", "Verificado", "Activo")
         )
         tabla.column("id", width=0, minwidth=0, stretch=False)
-        usuarios = self.base.usuarios()
+        usuarios = self.base.usuarios(self.usuario["id"])
         filas = [
             (
                 fila["id"], fila["name"], fila["email"], fila["role"],
@@ -1227,17 +1560,17 @@ class VistaPrincipal(tk.Frame):
         ]
         self._llenar_tabla(tabla, filas)
 
-        controles = tk.Frame(panel, bg="white")
+        controles = tk.Frame(panel, bg=PANEL)
         controles.pack(fill="x", padx=12, pady=12)
         rol = tk.StringVar(value="Almacenista")
         ttk.Combobox(
-            controles, textvariable=rol, values=ROLES,
+            controles, textvariable=rol, values=("Vendedor", "Almacenista"),
             state="readonly", width=18
         ).pack(side="left", padx=(0, 8))
         activo = tk.BooleanVar(value=True)
         tk.Checkbutton(
             controles, text="Cuenta activa", variable=activo,
-            bg="white", selectcolor="white"
+            bg=PANEL, selectcolor=PANEL
         ).pack(side="left", padx=5)
 
         def cargar_seleccion(_=None):
@@ -1265,24 +1598,22 @@ class VistaPrincipal(tk.Frame):
             cuenta = next(
                 (fila for fila in usuarios if fila["id"] == id_usuario), None
             )
-            if (
-                cuenta
-                and cuenta["email"] == self.usuario["email"]
-                and (rol.get() != "Administrador" or not activo.get())
-            ):
-                messagebox.showerror(
-                    "No se puede cambiar",
-                    "Mantén tu cuenta activa como Administrador."
-                )
-                return
             try:
-                self.base.cambiar_usuario(id_usuario, rol.get(), activo.get())
+                self.base.cambiar_usuario(
+                    self.usuario["id"], id_usuario, rol.get(), activo.get()
+                )
             except ValueError as error:
                 messagebox.showerror("No se pudo guardar", str(error))
                 return
             self.mostrar_pagina("Usuarios")
 
         tabla.bind("<<TreeviewSelect>>", cargar_seleccion)
+        if not usuarios:
+            tk.Label(
+                panel,
+                text="Aún no hay cuentas vinculadas a este negocio.",
+                bg=PANEL, fg=SUAVE, font=("Segoe UI", 10),
+            ).pack(anchor="w", padx=14, pady=(0, 12))
         ttk.Button(
             controles, text="Guardar cambios", command=guardar_cambios
         ).pack(side="right")
@@ -1295,24 +1626,70 @@ class VistaPrincipal(tk.Frame):
         panel = self._panel()
         panel.pack(fill="x", pady=(0, 12))
         tk.Label(
-            panel, text="Tu cuenta", bg="white", fg=TEXTO,
+            panel, text="Tu cuenta", bg=PANEL, fg=TEXTO,
             font=("Segoe UI", 11, "bold")
         ).pack(anchor="w", padx=16, pady=(14, 4))
         tk.Label(
             panel, text=f"{self.usuario['email']}  ·  {self.usuario['role']}",
-            bg="white", fg=SUAVE, font=("Segoe UI", 10)
+            bg=PANEL, fg=SUAVE, font=("Segoe UI", 10)
         ).pack(anchor="w", padx=16, pady=(0, 14))
 
         if self.usuario["role"] == "Administrador":
+            codigos = self._panel()
+            codigos.pack(fill="x", pady=(0, 12))
+            tk.Label(
+                codigos, text="Acceso para el equipo", bg=PANEL, fg=TEXTO,
+                font=("Segoe UI", 11, "bold")
+            ).pack(anchor="w", padx=16, pady=(14, 4))
+            tk.Label(
+                codigos,
+                text="Genera un código y compártelo con la persona al crear su cuenta.",
+                bg=PANEL, fg=SUAVE, font=("Segoe UI", 9),
+            ).pack(anchor="w", padx=16, pady=(0, 9))
+            self.codigo_vendedor = tk.StringVar()
+            self.codigo_almacenista = tk.StringVar()
+
+            def fila_codigo(nombre, rol, variable):
+                """Muestra un rol, su código y el botón para renovarlo."""
+                fila = tk.Frame(codigos, bg=PANEL)
+                fila.pack(fill="x", padx=16, pady=(0, 8))
+                tk.Label(
+                    fila, text=nombre, width=14, anchor="w",
+                    bg=PANEL, fg=TEXTO,
+                ).pack(side="left")
+                campo = ttk.Entry(fila, textvariable=variable, state="readonly")
+                campo.pack(side="left", fill="x", expand=True, padx=6)
+                ttk.Button(
+                    fila, text="Generar código",
+                    command=lambda: crear_codigo(rol, variable),
+                ).pack(side="right")
+
+            def crear_codigo(rol, variable):
+                """Crea un código vigente para un tipo de cuenta."""
+                try:
+                    variable.set(
+                        self.base.crear_codigo_negocio(self.usuario["id"], rol)
+                    )
+                except ValueError as error:
+                    messagebox.showerror("No se pudo generar", str(error))
+
+            fila_codigo("Vendedor", "Vendedor", self.codigo_vendedor)
+            fila_codigo("Almacenista", "Almacenista", self.codigo_almacenista)
+            tk.Label(
+                codigos,
+                text="Al generar otro, el código anterior de ese rol deja de funcionar.",
+                bg=PANEL, fg=SUAVE, font=("Segoe UI", 8),
+            ).pack(anchor="w", padx=16, pady=(0, 12))
+
             correo = self._panel()
             correo.pack(fill="x", pady=(0, 12))
             tk.Label(
-                correo, text="Correo de verificación", bg="white", fg=TEXTO,
+                correo, text="Correo de verificación", bg=PANEL, fg=TEXTO,
                 font=("Segoe UI", 11, "bold")
             ).pack(anchor="w", padx=16, pady=(14, 4))
             estado = "Configurado" if self.app.correo_configurado() else "Pendiente"
             tk.Label(
-                correo, text=estado, bg="white",
+                correo, text=estado, bg=PANEL,
                 fg=VERDE if estado == "Configurado" else AMARILLO,
                 font=("Segoe UI", 10)
             ).pack(anchor="w", padx=16, pady=(0, 10))
@@ -1324,12 +1701,12 @@ class VistaPrincipal(tk.Frame):
         eliminar = self._panel()
         eliminar.pack(fill="x")
         tk.Label(
-            eliminar, text="Eliminar cuenta", bg="white", fg=TEXTO,
+            eliminar, text="Eliminar cuenta", bg=PANEL, fg=TEXTO,
             font=("Segoe UI", 11, "bold")
         ).pack(anchor="w", padx=16, pady=(14, 4))
         tk.Label(
             eliminar, text="También se eliminará el inventario de esta cuenta.",
-            bg="white", fg=SUAVE, font=("Segoe UI", 9)
+            bg=PANEL, fg=SUAVE, font=("Segoe UI", 9)
         ).pack(anchor="w", padx=16, pady=(0, 10))
         tk.Button(
             eliminar, text="Eliminar cuenta", command=self._eliminar_cuenta,
@@ -1350,7 +1727,9 @@ class VistaPrincipal(tk.Frame):
         if not confirmar:
             return
         try:
-            self.base.eliminar_cuenta(self.usuario["id"])
+            self.base.eliminar_cuenta(
+                self.usuario.get("account_id", self.usuario["id"])
+            )
         except ValueError as error:
             messagebox.showerror("No se pudo eliminar", str(error), parent=self)
             return
@@ -1363,6 +1742,8 @@ class VistaPrincipal(tk.Frame):
 
     def abrir_producto(self):
         """Pide los datos para agregar un producto al catálogo."""
+        if self.usuario["role"] != "Administrador":
+            return
         categorias = [
             ("Res", "Res"), ("Cerdo", "Cerdo"), ("Aves", "Aves"),
             ("Embutidos", "Embutidos"), ("Otros", "Otros")
@@ -1429,6 +1810,8 @@ class VistaPrincipal(tk.Frame):
 
     def abrir_entrada(self):
         """Registra un lote recibido y su fecha de caducidad."""
+        if self.usuario["role"] not in ("Administrador", "Almacenista"):
+            return
         productos = self.base.productos(self.usuario["id"])
         if not productos:
             messagebox.showinfo(
@@ -1462,6 +1845,8 @@ class VistaPrincipal(tk.Frame):
 
     def abrir_despacho(self):
         """Sugiere el lote más antiguo disponible según PEPS."""
+        if self.usuario["role"] not in ("Administrador", "Vendedor"):
+            return
         lotes = [
             lote for lote in self.base.lotes(self.usuario["id"])
             if lote["days_left"] >= 0
@@ -1498,6 +1883,8 @@ class VistaPrincipal(tk.Frame):
 
     def abrir_merma(self):
         """Registra un lote afectado y la cantidad perdida."""
+        if self.usuario["role"] not in ("Administrador", "Almacenista"):
+            return
         lotes = self.base.lotes(self.usuario["id"])
         if not lotes:
             messagebox.showinfo(
@@ -1536,21 +1923,19 @@ class VistaPrincipal(tk.Frame):
         Formulario(self, "Registrar merma", campos, guardar)
 
     def abrir_transformacion(self):
-        """Convierte un lote de materia prima en producto terminado."""
+        """Convierte materia prima en un producto final escrito por el usuario."""
+        if self.usuario["role"] not in ("Administrador", "Almacenista"):
+            return
         lotes = [
             lote for lote in self.base.lotes(
                 self.usuario["id"], giro="Fábrica"
             )
             if lote["days_left"] >= 0
         ]
-        productos = [
-            producto for producto in self.base.productos(self.usuario["id"])
-            if producto["giro"] == "Fábrica"
-        ]
-        if not lotes or not productos:
+        if not lotes:
             messagebox.showinfo(
                 "Falta inventario",
-                "Agrega productos y lotes de Fábrica antes de transformar."
+                "Agrega materia prima de Fábrica con lotes vigentes."
             )
             return
 
@@ -1562,16 +1947,11 @@ class VistaPrincipal(tk.Frame):
             )
             for lote in lotes
         ]
-        opciones_productos = [
-            (producto["name"], producto["id"])
-            for producto in productos
-        ]
         caducidad = (date.today() + timedelta(days=7)).isoformat()
         campos = [
             ("lote", "Materia prima", "lista", opciones_lotes, None),
             ("entrada", "Peso de entrada en kg", "texto", None, ""),
-            ("producto", "Producto terminado", "lista",
-             opciones_productos, None),
+            ("producto_final", "Nombre del producto terminado", "texto", None, ""),
             ("salida", "Peso obtenido en kg", "texto", None, ""),
             ("caducidad", "Caducidad (AAAA-MM-DD)", "texto", None, caducidad)
         ]
@@ -1580,7 +1960,7 @@ class VistaPrincipal(tk.Frame):
             """Guarda el lote nuevo y el rendimiento obtenido."""
             self.base.registrar_transformacion(
                 self.usuario["id"],
-                datos["lote"], datos["entrada"], datos["producto"],
+                datos["lote"], datos["entrada"], datos["producto_final"],
                 datos["salida"], datos["caducidad"], self.usuario["email"]
             )
             self.mostrar_pagina("Producción")
